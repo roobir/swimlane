@@ -1,0 +1,21 @@
+# swimlane.example.com: web UI (OIDC sign-in), REST API, SSE live updates (/api/events)
+# and the MCP endpoint (/mcp, personal access tokens). SSE streams are long-lived; the server
+# sends a keep-alive every 25 s, the tunnel timeout only bounds a dead stream.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: swimlane
+  # Long-lived SSE needs a generous idle/tunnel timeout on your ingress controller, e.g.
+  #   haproxy-ingress:  haproxy.org/timeout-tunnel: "1h"
+  #   ingress-nginx:    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  annotations: {}
+spec:
+  # ingressClassName: nginx
+  rules:
+    - host: swimlane.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: swimlane, port: {number: 80}}

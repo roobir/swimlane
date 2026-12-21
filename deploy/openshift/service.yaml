@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: swimlane
+  labels: {app: swimlane}
+spec:
+  selector: {app: swimlane}
+  ports: [{name: http, port: 8080, targetPort: http}]

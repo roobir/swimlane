@@ -1,0 +1,13 @@
+# swimlane on plain Kubernetes (k3s, kind, managed clusters). Edit the host in ingress.yaml,
+# PUBLIC_URL / OIDC_* in deployment.yaml, create the Secret, then: kubectl apply -k deploy/kubernetes
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: swimlane
+
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml

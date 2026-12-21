@@ -1,0 +1,12 @@
+{
+  "name": "swimlane-demo",
+  "private": true,
+  "type": "module",
+  "description": "Records the README animations (docs/media/*.gif) against a demo world with invented people and cards. Never part of the image.",
+  "scripts": {
+    "record": "node record.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

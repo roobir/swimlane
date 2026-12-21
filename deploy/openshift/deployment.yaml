@@ -1,0 +1,53 @@
+# swimlane under the restricted-v2 SCC: no runAsUser (OpenShift assigns a random UID in the
+# project range, GID 0), read-only root filesystem, all capabilities dropped, writes only to
+# /data (PVC) and /tmp (emptyDir). Single replica + Recreate because SQLite allows one writer.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: swimlane
+  labels: {app: swimlane}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: swimlane}
+  template:
+    metadata:
+      labels: {app: swimlane}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: server
+          image: ghcr.io/roobir/swimlane:0.1.0          # or your registry's mirror of it
+          ports: [{containerPort: 8080, name: http}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          envFrom:
+            - configMapRef: {name: swimlane-config}
+            - secretRef: {name: swimlane-secrets}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: swimlane-data}
+        - name: tmp
+          emptyDir: {}

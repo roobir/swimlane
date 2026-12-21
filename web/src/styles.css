@@ -1,0 +1,11 @@
+/* Tailwind v4 entry; everything is compiled into the bundle (no CDN, no web fonts). */
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html, body, #root { height: 100%; }
+
+/* Dark mode follows a .dark class on <html> (set by theme.ts from the user's setting). */
+@custom-variant dark (&:where(.dark, .dark *));
