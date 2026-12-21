@@ -1,0 +1,22 @@
+# Least privilege: ingress only from the OpenShift router on 8080; egress only to cluster DNS
+# and HTTPS (the OIDC issuer). Tighten the egress `to` block to the IdP's address range if
+# your platform allows ipBlock egress rules.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: swimlane
+spec:
+  podSelector:
+    matchLabels: {app: swimlane}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {network.openshift.io/policy-group: ingress}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: openshift-dns}
+      ports: [{protocol: UDP, port: 5353}, {protocol: TCP, port: 5353}]
+    - ports: [{protocol: TCP, port: 443}]

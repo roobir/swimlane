@@ -1,0 +1,10 @@
+# SQLite database (/data/workboard.db). ReadWriteOnce + one replica + Recreate.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: swimlane-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

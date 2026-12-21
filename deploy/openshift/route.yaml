@@ -1,0 +1,16 @@
+# TLS edge termination at the router; plain HTTP is redirected to HTTPS. The timeout covers
+# normal API calls; SSE streams (/api/events) send a keep-alive every 25 s and the router's
+# tunnel timeout (1h default) applies to them.
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: swimlane
+  annotations:
+    haproxy.router.openshift.io/timeout: 60s
+spec:
+  host: swimlane.apps.example.com
+  to: {kind: Service, name: swimlane}
+  port: {targetPort: http}
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

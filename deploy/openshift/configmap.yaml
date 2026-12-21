@@ -1,0 +1,15 @@
+# Non-secret settings. See README.md "Configuration" for every variable.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swimlane-config
+data:
+  PUBLIC_URL: "https://swimlane.apps.example.com"     # the Route host
+  OIDC_ISSUER: "https://sso.example.com/realms/eng"    # IdP issuer (exact, no trailing slash)
+  OIDC_CLIENT_ID: "swimlane"
+  OIDC_SCOPES: "openid profile"
+  REDACT_EMAILS: "true"
+  REDACT_DOMAINS: ""                                   # e.g. "corp.example.com,internal.example.com"
+  WIP_LIMITS: "exploring=6,building=6,testing=4"
+  AMBIENT_TTL_HOURS: "72"
+  STALE_DAYS: "3"

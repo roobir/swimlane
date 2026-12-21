@@ -1,0 +1,11 @@
+# SQLite database (/data/workboard.db), ReadWriteOnce for the single replica. Uses the
+# cluster's default storage class; set storageClassName (e.g. local-path on k3s) if needed.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: swimlane-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi

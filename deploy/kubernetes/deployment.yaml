@@ -1,0 +1,66 @@
+# swimlane — engineering workboard + MCP server (github.com/roobir/swimlane).
+# Single replica with Recreate: the SQLite file on the PVC must never have two writers.
+# Image: Node 24 LTS on FROM scratch (no shell), multi-arch. Works on any Kubernetes
+# (k3s, kind, AKS/EKS/GKE); for OpenShift use deploy/openshift instead.
+#
+# Secret (manual, not in git):
+#   kubectl create secret generic swimlane-secrets -n swimlane \
+#     --from-literal=SESSION_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=OIDC_CLIENT_SECRET='<only if the Radish client is confidential>'
+#
+# Private registry? Add an imagePullSecrets entry below.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: swimlane
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: swimlane}
+  template:
+    metadata:
+      labels: {app: swimlane}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: server
+          image: ghcr.io/roobir/swimlane:0.1.0
+          ports: [{containerPort: 8080, name: http}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: PUBLIC_URL, value: "https://swimlane.example.com"}
+            - {name: OIDC_ISSUER, value: "https://sso.example.com"}
+            - {name: OIDC_CLIENT_ID, value: "swimlane"}
+            - {name: REDACT_EMAILS, value: "true"}
+            - {name: WIP_LIMITS, value: "exploring=6,building=6,testing=4"}
+          envFrom:
+            - secretRef: {name: swimlane-secrets}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: swimlane-data}
+        - name: tmp
+          emptyDir: {}

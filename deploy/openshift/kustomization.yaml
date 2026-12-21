@@ -1,0 +1,11 @@
+# swimlane on OpenShift (restricted-v2 SCC). Apply with: oc apply -k deploy/openshift -n <project>
+# Create the Secret from secret.example.yaml first (it is NOT in this list on purpose).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - configmap.yaml
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+  - route.yaml
+  - networkpolicy.yaml

@@ -1,0 +1,170 @@
+# ci: the one Swimlane workflow.
+#   pull request    tests (server + web UI type-check and build), scans (Trivy, gitleaks over the
+#                   whole history, Semgrep, hadolint, actionlint) and the container: the image build
+#                   runs the tests again inside it, then Trivy on the image. All feed "gate", the
+#                   one check to require in branch protection.
+#   push to main    the same checks (main stays green), and warm-cache fills the build cache
+#                   the release reuses.
+#   tag v*          the checks, then the multi-arch image pushed to ghcr.io/<owner>/swimlane with
+#                   the version tag and latest.
+# A newer push cancels the run it replaces. No secrets needed: GITHUB_TOKEN pushes the image.
+name: ci
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TRIVY_IMAGE: docker.io/aquasec/trivy:0.76.2
+  GITLEAKS_IMAGE: docker.io/zricethezav/gitleaks:v8.30.1
+  SEMGREP_IMAGE: docker.io/semgrep/semgrep:1.187.0
+  HADOLINT_IMAGE: docker.io/hadolint/hadolint:v2.15.1
+  ACTIONLINT_IMAGE: docker.io/rhysd/actionlint:1.7.12
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npm test
+      - run: npm --prefix web ci --no-audit --no-fund
+      - run: npm --prefix web run typecheck
+      - run: npm --prefix web run build
+
+  scans:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: Trivy (vulnerabilities, secrets, misconfiguration)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs --quiet --exit-code 1 --scanners vuln,misconfig --severity HIGH,CRITICAL --skip-dirs node_modules --skip-dirs web/node_modules --skip-dirs demo .
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs --quiet --exit-code 1 --scanners secret --secret-config trivy-secret.yaml .
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs --quiet --exit-code 1 --scanners secret --secret-config trivy-secret.yaml test
+      - name: gitleaks (every commit)
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" git --no-banner --redact --config .gitleaks.toml .
+      - name: Semgrep CE
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$SEMGREP_IMAGE" semgrep scan --metrics=off --error \
+            --config p/javascript --config p/nodejs --config p/typescript --config p/react --config p/command-injection \
+            --config p/security-audit --config p/secrets --config p/github-actions --exclude node_modules --exclude demo .
+      - name: hadolint
+        run: docker run --rm -i "$HADOLINT_IMAGE" hadolint --failure-threshold warning - < Containerfile
+      - name: actionlint (this workflow)
+        run: docker run --rm -v "$PWD:/repo" -w /repo "$ACTIONLINT_IMAGE" -color
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build the test stage (runs the test suite inside the build)
+        run: docker build -f Containerfile --target test -t swimlane-test .
+      - name: Build the image and scan it with Trivy (HIGH/CRITICAL)
+        run: |
+          docker build -f Containerfile --target app -t swimlane:ci .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" image --quiet --exit-code 1 --scanners vuln,secret --severity HIGH,CRITICAL swimlane:ci
+
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [tests, scans, container]
+    if: always()
+    steps:
+      - name: Every check passed (skipped counts as passed)
+        env:
+          RESULTS: >-
+            tests=${{ needs.tests.result }}
+            scans=${{ needs.scans.result }} container=${{ needs.container.result }}
+        run: |
+          echo "$RESULTS"
+          for pair in $RESULTS; do
+            case "${pair#*=}" in success|skipped) ;; *) echo "::error::${pair%%=*} did not pass (${pair#*=})"; exit 1 ;; esac
+          done
+
+  # On every push to main: build the release image for both platforms without pushing it and
+  # keep its layers in the GitHub Actions cache (the arm64 half builds under QEMU, which is
+  # slow); releases reuse it.
+  warm-cache:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Containerfile
+          target: app
+          platforms: linux/amd64,linux/arm64
+          push: false
+          provenance: false
+          cache-from: type=gha,scope=swimlane-image
+          cache-to: type=gha,scope=swimlane-image,mode=max
+
+  release:
+    timeout-minutes: 60
+    # always(): scans skipped on some events must not skip the release; the gate decides.
+    if: ${{ always() && needs.gate.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [gate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image name and version
+        id: meta
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          echo "image=ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/swimlane" >> "$GITHUB_OUTPUT"
+          echo "version=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: Containerfile
+          target: app
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          # Layers built by warm-cache on main (a tag run can read the default branch's cache), so
+          # a release only redoes what changed.
+          cache-from: type=gha,scope=swimlane-image
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.licenses=MIT
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
