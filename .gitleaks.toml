@@ -6,3 +6,7 @@ useDefault = true
 [[allowlists]]
 description = "Redaction test fixtures: deliberately fake keys, tokens, JWTs and a truncated private-key block that the tests check are REMOVED; and the demo world's invented administrator password. They protect nothing and are never deployed."
 paths = ['''^test/redact\.test\.js$''', '''^demo/world\.mjs$''']
+
+[[allowlists]]
+description = "Placeholder in the example Secret manifest (deploy/openshift/secret.example.yaml): the text tells the reader to replace it; it is not a key"
+regexes = ['''replace-with-64-hex-chars''']
