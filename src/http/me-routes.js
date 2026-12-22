@@ -16,20 +16,23 @@ export function createMeRoutes({ db, config }) {
     }, { session: true }],
 
     ['PATCH', '/api/me', async (req, res, { userId }) => {
-      const { display_name, sync_paused, theme } = await readJson(req);
+      const { display_name, sync_paused, theme, density } = await readJson(req);
+      if (display_name !== undefined) throw new HttpError(400, 'Your name comes from the identity provider; change it there');
       if (sync_paused !== undefined && typeof sync_paused !== 'boolean') throw new HttpError(400, 'sync_paused must be true or false');
-      sendJson(res, 200, { user: updateUser(db, userId, { display_name, sync_paused, theme }) });
+      sendJson(res, 200, { user: updateUser(db, userId, { sync_paused, theme, density }) });
     }, { session: true, write: true }],
 
     ['GET', '/api/tokens', async (req, res, { userId }) => {
-      sendJson(res, 200, { tokens: listTokens(db, userId) });
+      sendJson(res, 200, { tokens: listTokens(db, userId, config.maxTokenDays), max_days: config.maxTokenDays });
     }, { session: true }],
 
     ['POST', '/api/tokens', async (req, res, { userId }) => {
       const { label, expires_in_days } = await readJson(req);
-      const days = expires_in_days === undefined ? 90 : Number(expires_in_days);
-      if (!(days >= 0 && days <= 365)) throw new HttpError(400, 'expires_in_days must be 0 (never) to 365');
-      sendJson(res, 201, issueToken(db, userId, label, days));
+      const days = expires_in_days ?? Math.min(90, config.maxTokenDays);
+      if (!Number.isInteger(days) || days < 1 || days > config.maxTokenDays) {
+        throw new HttpError(400, `expires_in_days must be a whole number from 1 to ${config.maxTokenDays}`);
+      }
+      sendJson(res, 201, issueToken(db, userId, label, days, config.maxTokenDays));
     }, { session: true, write: true }],
 
     ['DELETE', '/api/tokens/:id', async (req, res, { userId, params }) => {

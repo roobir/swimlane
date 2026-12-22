@@ -95,7 +95,7 @@ swimlane/
 CREATE TABLE users (
   id           TEXT PRIMARY KEY,           -- UUID
   subject      TEXT NOT NULL UNIQUE,       -- OIDC sub (or trusted-header username)
-  display_name TEXT NOT NULL,              -- from IdP claim, editable
+  display_name TEXT NOT NULL,              -- from IdP claim, updated at sign-in
   sync_paused  BOOLEAN NOT NULL DEFAULT FALSE,
   created_at   TEXT NOT NULL               -- UTC ISO-8601
 );
@@ -127,7 +127,7 @@ CREATE TABLE access_tokens (
   token_hash   TEXT NOT NULL UNIQUE,       -- SHA-256 hex of the secret
   prefix       TEXT NOT NULL,              -- first 8 chars, to recognise it in the UI
   created_at   TEXT NOT NULL,
-  expires_at   TEXT                        -- optional
+  expires_at   TEXT                        -- capped by MAX_TOKEN_DAYS
   -- deliberately NO last_used_at: it would be an activity signal
 );
 
@@ -147,7 +147,7 @@ expiry, is visible to the owner in the privacy modal, and is overwritten (never 
 | Method & path | Body / query | Notes |
 |---|---|---|
 | `GET /api/me` | | user, `sync_paused`, privacy field list |
-| `PATCH /api/me` | `{display_name?, sync_paused?}` | pause toggle |
+| `PATCH /api/me` | `{sync_paused?, theme?, density?}` | pause toggle, appearance |
 | `GET /api/board` | `?group=stage\|engineer` | all non-expired cards (team-visible), WIP limits |
 | `POST /api/cards` | `{title, summary?, stage, timebox_date?, expected_output?, blocker_note?}` | team card owned by caller |
 | `PATCH /api/cards/:id` | any editable field | owner only |
@@ -262,7 +262,7 @@ false-positive guards. Proposed: any dotted quad that is a valid IPv4 address is
 | Repo | public GitHub repository, MIT licence | |
 | UI stack | **React + TypeScript + Tailwind + @dnd-kit**, build-time only | as in §1 |
 
-| Fallback sign-in | **Break-glass administrator**: off unless `ADMIN_PASSWORD_HASH` (scrypt) is set; a separate user with its own lane; lockout after 5 failures per client (50 overall) per 15 min; sign-ins logged | `src/http/auth-admin.js`, `scripts/hash-password.mjs` |
+| Fallback sign-in | **Break-glass administrator**: off unless `ADMIN_PASSWORD_HASH` (scrypt) is set; a separate user with its own lane; 5 failures per client per 15 min (1 while there are many overall), never a lock for everyone; sign-ins logged | `src/http/auth-admin.js`, `scripts/hash-password.mjs` |
 | Sessions | Stateless signed cookies plus a per-user **session epoch**: signing out ends every session of that person; no session table | from the second-model review |
 | Publishing | Generic docs and manifests (example hosts); container image on GHCR | |
 

@@ -42,8 +42,15 @@ export function createOidcClient(config) {
   let discovery = null;
   let jwks = null;
 
+  // The issuer in the discovery document is the one ID tokens carry. Some providers end it
+  // with a slash (Authentik, Auth0), so it may differ from OIDC_ISSUER by that slash only.
   const meta = async () => {
-    discovery ??= await fetchJson(`${issuer}/.well-known/openid-configuration`);
+    if (discovery) return discovery;
+    const found = await fetchJson(`${issuer}/.well-known/openid-configuration`);
+    if (String(found.issuer ?? '').replace(/\/$/, '') !== issuer) {
+      throw new Error(`The discovery document names issuer '${found.issuer}', but OIDC_ISSUER is '${issuer}'`);
+    }
+    discovery = found;
     return discovery;
   };
   const keys = async (refresh = false) => {
@@ -68,13 +75,15 @@ export function createOidcClient(config) {
 
     // Exchanges the code and returns { subject, name } from a verified ID token.
     async finish({ code, returnedState }, saved) {
-      if (!saved || returnedState !== saved.state) throw new Error('Login state does not match (expired or opened in another tab); please sign in again');
+      if (!saved || returnedState !== saved.state) {
+        throw Object.assign(new Error('Login state does not match (expired or opened in another tab)'), { signinError: 'expired' });
+      }
       const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: saved.verifier });
       const headers = { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' };
       if (clientSecret) headers.Authorization = `Basic ${Buffer.from(`${encodeURIComponent(clientId)}:${encodeURIComponent(clientSecret)}`).toString('base64')}`;
       else body.set('client_id', clientId);
       const tokens = await fetchJson((await meta()).token_endpoint, { method: 'POST', headers, body });
-      const opts = { issuer, clientId, nonce: saved.nonce };
+      const opts = { issuer: (await meta()).issuer, clientId, nonce: saved.nonce };
       let claims;
       try {
         claims = verifyIdToken(tokens.id_token, await keys(), opts);

@@ -3,6 +3,7 @@
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import type { ReactNode } from 'react';
+import type { Density } from '../types';
 import { Icon } from './ui';
 
 interface Props {
@@ -12,11 +13,12 @@ interface Props {
   count: number;
   wipLimit?: number;
   itemIds: string[];
+  density: Density;
   onAdd?: () => void;
   children: ReactNode;
 }
 
-export function Column({ id, title, dot, count, wipLimit, itemIds, onAdd, children }: Props) {
+export function Column({ id, title, dot, count, wipLimit, itemIds, density, onAdd, children }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: `col:${id}` });
   const over = wipLimit !== undefined && count > wipLimit;
   return (
@@ -36,7 +38,7 @@ export function Column({ id, title, dot, count, wipLimit, itemIds, onAdd, childr
         )}
       </header>
       <SortableContext id={id} items={itemIds} strategy={verticalListSortingStrategy}>
-        <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col gap-2 px-2 pb-3 transition-colors ${isOver ? 'rounded-lg bg-sky-50 dark:bg-sky-950/60' : ''}`}>
+        <div ref={setNodeRef} className={`flex min-h-24 flex-1 flex-col ${density === 'compact' ? 'gap-1' : 'gap-2'} px-2 pb-3 transition-colors ${isOver ? 'rounded-lg bg-sky-50 dark:bg-sky-950/60' : ''}`}>
           {children}
           {count === 0 && <p className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500">Nothing here</p>}
         </div>

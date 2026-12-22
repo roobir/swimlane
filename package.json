@@ -1,6 +1,6 @@
 {
   "name": "swimlane",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Swimlane engineering workboard with a built-in MCP server; intent only, no surveillance",
   "type": "module",

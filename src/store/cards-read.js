@@ -60,8 +60,8 @@ export function lastRank(db, stage) {
   return db.prepare('SELECT MAX(rank) AS r FROM cards WHERE stage = ?').get(stage)?.r ?? null;
 }
 
-// Deletes expired ambient cards for real (no soft delete). Returns how many were removed.
+// Deletes expired ambient cards for real (no soft delete). Returns their ids.
 export function sweepExpired(db, ttlHours, at = Date.now()) {
-  return db.prepare("DELETE FROM cards WHERE origin = 'ambient' AND pinned = 0 AND updated_at < ?")
-    .run(cutoff(ttlHours, at)).changes;
+  return db.prepare("DELETE FROM cards WHERE origin = 'ambient' AND pinned = 0 AND updated_at < ? RETURNING id")
+    .all(cutoff(ttlHours, at)).map((row) => row.id);
 }

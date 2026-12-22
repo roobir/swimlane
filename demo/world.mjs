@@ -32,6 +32,17 @@ const CARDS = [
   ['daniel', 'team', { title: 'Spike: vector search for the knowledge base', stage: 'exploring', expected_output: 'spike' }],
 ];
 
+// Added by the compact-cards scene, where a fuller board shows the difference.
+const BUSY_CARDS = [
+  ['priya', 'mcp', { workstream_key: 'ledger-export', stage: 'building', title: 'Nightly ledger export', summary: 'Stream the export instead of building it in memory' }],
+  ['marcus', 'mcp', { workstream_key: 'cert-automation', stage: 'building', title: 'Certificate renewal automation', summary: 'Renew and reload without a restart' }],
+  ['daniel', 'mcp', { workstream_key: 'cache-tuning', stage: 'building', title: 'Cache tuning for product pages', summary: 'Shorter lifetimes for prices, longer for images' }],
+  ['sofia', 'mcp', { workstream_key: 'log-retention', stage: 'exploring', title: 'Log retention options', summary: 'Compare cost and search speed', expected_output: 'adr' }],
+  ['sofia', 'mcp', { workstream_key: 'backup-drill', stage: 'testing', title: 'Restore drill for the orders database', summary: 'Timing a full restore in staging' }],
+  ['priya', 'team', { title: 'Tidy up the release checklist', stage: 'backlog' }],
+  ['daniel', 'team', { title: 'Accessibility review of the checkout', stage: 'backlog' }],
+];
+
 export async function startWorld({ port = 18181 } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'swimlane-demo-'));
   const base = `http://127.0.0.1:${port}`;
@@ -48,7 +59,7 @@ export async function startWorld({ port = 18181 } = {}) {
   for (const [key, name] of TEAM) {
     const user = upsertUser(app.db, `oidc:${key}`, name);
     const cookie = signer.sessionCookie(user.id, sessionEpoch(app.db, user.id)).split(';')[0];
-    people[key] = { ...user, cookie, token: issueToken(app.db, user.id, 'demo', 0).token };
+    people[key] = { ...user, cookie, token: issueToken(app.db, user.id, 'demo', 30).token };
   }
 
   const mcp = (who, name, args) => fetch(`${base}/mcp`, {
@@ -60,13 +71,16 @@ export async function startWorld({ port = 18181 } = {}) {
     method, headers: { Cookie: people[who].cookie, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }).then((r) => r.json());
 
-  for (const [who, kind, data] of CARDS) {
-    if (kind === 'mcp') await mcp(who, 'board_sync_focus', data);
-    else await rest(who, 'POST', '/api/cards', data);
-  }
+  const addCards = async (cards) => {
+    for (const [who, kind, data] of cards) {
+      if (kind === 'mcp') await mcp(who, 'board_sync_focus', data);
+      else await rest(who, 'POST', '/api/cards', data);
+    }
+  };
+  await addCards(CARDS);
 
   return {
-    base, people, mcp, rest,
+    base, people, mcp, rest, addBusyCards: () => addCards(BUSY_CARDS),
     cookieFor: (who) => ({ name: 'swl_session', value: decodeURIComponent(people[who].cookie.split('=')[1]), url: base }),
     stop: async () => { await app.stop(); fs.rmSync(dataDir, { recursive: true, force: true }); },
   };

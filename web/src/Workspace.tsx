@@ -14,7 +14,7 @@ import { NEXT_THEME, THEME_LABEL, applyTheme } from './theme';
 type Dialog = { kind: 'edit'; card: Card } | { kind: 'new'; stage: Stage } | { kind: 'privacy' } | { kind: 'tokens' } | null;
 
 export function Workspace({ me: initialMe, mcpUrl }: { me: Me; mcpUrl: string }) {
-  const { board, error, setError, setCards } = useBoard();
+  const { board, error, setError, setCards, reload } = useBoard();
   const [me, setMe] = useState<Me | null>(initialMe);
   const [group, setGroup] = useState<'stage' | 'engineer'>(() => (localStorage.getItem('swimlane.group') === 'engineer' ? 'engineer' : 'stage'));
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -28,6 +28,13 @@ export function Workspace({ me: initialMe, mcpUrl }: { me: Me; mcpUrl: string })
     applyTheme(theme);
     setMe({ ...me, theme });
     try { await api('/api/me', { method: 'PATCH', body: { theme } }); } catch (e) { onError((e as Error).message); }
+  };
+
+  const toggleDensity = async () => {
+    if (!me) return;
+    const density = me.density === 'compact' ? 'standard' : 'compact';
+    setMe({ ...me, density });
+    try { await api('/api/me', { method: 'PATCH', body: { density } }); } catch (e) { onError((e as Error).message); }
   };
 
   const togglePause = async () => {
@@ -56,6 +63,7 @@ export function Workspace({ me: initialMe, mcpUrl }: { me: Me; mcpUrl: string })
             </Button>
           )}
           {me && <Button onClick={cycleTheme} title={`${THEME_LABEL[me.theme]} — click to change`} aria-label={THEME_LABEL[me.theme]}><Icon name={me.theme === 'dark' ? 'moon' : me.theme === 'light' ? 'sun' : 'monitor'} /></Button>}
+          {me && <Button onClick={toggleDensity} title={`Cards: ${me.density} — click to change`} aria-label={`Cards: ${me.density}`}><Icon name={me.density === 'compact' ? 'rows' : 'cards'} /></Button>}
           <Button onClick={() => setDialog({ kind: 'tokens' })}><Icon name="key" />Tokens</Button>
           <Button onClick={() => setDialog({ kind: 'privacy' })}><Icon name="shield" />How this protects your privacy</Button>
           {me && <span className="px-1 text-sm text-slate-600 dark:text-slate-400">{me.display_name}</span>}
@@ -70,7 +78,7 @@ export function Workspace({ me: initialMe, mcpUrl }: { me: Me; mcpUrl: string })
       )}
       <main className="min-h-0 flex-1">
         {board ? (
-          <Board board={board} group={group} setCards={setCards} onError={onError}
+          <Board board={board} group={group} density={me?.density ?? 'standard'} setCards={setCards} onError={onError} reload={reload}
             onOpen={(card) => setDialog({ kind: 'edit', card })} onAdd={(stage) => setDialog({ kind: 'new', stage })} />
         ) : <p className="p-6 text-sm text-slate-500 dark:text-slate-400">Loading board…</p>}
       </main>

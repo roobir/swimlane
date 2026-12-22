@@ -5,7 +5,7 @@ metadata:
   name: swimlane-config
 data:
   PUBLIC_URL: "https://swimlane.apps.example.com"     # the Route host
-  OIDC_ISSUER: "https://sso.example.com/realms/eng"    # IdP issuer (exact, no trailing slash)
+  OIDC_ISSUER: "https://sso.example.com/realms/eng"    # IdP issuer, as in its discovery document
   OIDC_CLIENT_ID: "swimlane"
   OIDC_SCOPES: "openid profile"
   REDACT_EMAILS: "true"

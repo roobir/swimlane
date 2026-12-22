@@ -6,17 +6,19 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCorners,
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useMemo, useState } from 'react';
 import { api } from '../api';
-import { STAGE_META, byRank, type BoardData, type Card, type Stage } from '../types';
+import { STAGE_META, byRank, type BoardData, type Card, type Density, type Stage } from '../types';
 import { CardBody, SortableCard } from './CardView';
 import { Column } from './Column';
 
 interface Props {
   board: BoardData;
   group: 'stage' | 'engineer';
+  density: Density;
   setCards: (fn: (cards: Card[]) => Card[]) => void;
   onOpen: (card: Card) => void;
   onAdd: (stage: Stage) => void;
   onError: (message: string) => void;
+  reload: () => void;
 }
 
 // Prefer the card under the pointer, then the column under the pointer (so empty space
@@ -33,7 +35,7 @@ const stageOf = (board: BoardData, id: string): Stage | undefined => {
   return board.cards.find((c) => c.id === id)?.stage;
 };
 
-export function Board({ board, group, setCards, onOpen, onAdd, onError }: Props) {
+export function Board({ board, group, density, setCards, onOpen, onAdd, onError, reload }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const columns = useMemo(() => Object.fromEntries(board.stages.map((s) => [s, board.cards.filter((c) => c.stage === s).sort(byRank)])) as Record<Stage, Card[]>, [board]);
@@ -50,9 +52,11 @@ export function Board({ board, group, setCards, onOpen, onAdd, onError }: Props)
     }
   };
 
+  // onDragOver has already moved the card on screen, so a drag that ends without a saved move
+  // (dropped outside, cancelled or refused) reloads the board to put it back.
   const onDragEnd = async ({ active: a, over }: DragEndEvent) => {
     setActiveId(null);
-    if (!over) return;
+    if (!over) return reload();
     const id = String(a.id);
     const stage = stageOf(board, String(over.id));
     if (!stage) return;
@@ -65,6 +69,7 @@ export function Board({ board, group, setCards, onOpen, onAdd, onError }: Props)
     try {
       await api(`/api/cards/${id}/move`, { method: 'POST', body: { stage, before_id: before?.id, after_id: after?.id } });
     } catch (e) {
+      reload();
       onError((e as Error).message);
     }
   };
@@ -78,9 +83,9 @@ export function Board({ board, group, setCards, onOpen, onAdd, onError }: Props)
           return (
             <section key={u.id} className="flex min-w-60 flex-1 basis-0 flex-col rounded-xl bg-slate-100/80 dark:bg-slate-900/70">
               <header className="px-3 pt-3 pb-2 text-sm font-semibold text-slate-800 dark:text-slate-200">{u.display_name}{u.id === board.me ? ' (you)' : ''} <span className="font-normal text-slate-500 dark:text-slate-400">{cards.length}</span></header>
-              <div className="flex flex-col gap-2 px-2 pb-3">
+              <div className={`flex flex-col ${density === 'compact' ? 'gap-1' : 'gap-2'} px-2 pb-3`}>
                 {cards.map((c) => (
-                  <div key={c.id} onClick={() => c.owner_id === board.me && onOpen(c)}><CardBody card={c} mine={c.owner_id === board.me} staleDays={board.stale_days} showStage /></div>
+                  <div key={c.id} onClick={() => c.owner_id === board.me && onOpen(c)}><CardBody card={c} mine={c.owner_id === board.me} staleDays={board.stale_days} density={density} showStage /></div>
                 ))}
               </div>
             </section>
@@ -91,16 +96,16 @@ export function Board({ board, group, setCards, onOpen, onAdd, onError }: Props)
   }
 
   return (
-    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => setActiveId(null)}>
+    <DndContext sensors={sensors} collisionDetection={collision} onDragStart={onDragStart} onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setActiveId(null); reload(); }}>
       <div className="flex h-full gap-3 overflow-x-auto p-4">
         {board.stages.map((stage) => (
           <Column key={stage} id={stage} title={STAGE_META[stage].label} dot={STAGE_META[stage].dot} count={columns[stage].length}
-            wipLimit={board.wip_limits[stage]} itemIds={columns[stage].map((c) => c.id)} onAdd={stage === 'done' ? undefined : () => onAdd(stage)}>
-            {columns[stage].map((c) => <SortableCard key={c.id} card={c} mine={c.owner_id === board.me} staleDays={board.stale_days} onOpen={onOpen} />)}
+            wipLimit={board.wip_limits[stage]} itemIds={columns[stage].map((c) => c.id)} density={density} onAdd={stage === 'done' ? undefined : () => onAdd(stage)}>
+            {columns[stage].map((c) => <SortableCard key={c.id} card={c} mine={c.owner_id === board.me} staleDays={board.stale_days} density={density} onOpen={onOpen} />)}
           </Column>
         ))}
       </div>
-      <DragOverlay>{active ? <CardBody card={active} mine staleDays={board.stale_days} /> : null}</DragOverlay>
+      <DragOverlay>{active ? <CardBody card={active} mine staleDays={board.stale_days} density={density} /> : null}</DragOverlay>
     </DndContext>
   );
 }

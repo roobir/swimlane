@@ -47,6 +47,8 @@ const PATHS: Record<string, string> = {
   sun: 'M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6L4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M16 12a4 4 0 11-8 0 4 4 0 018 0z',
   moon: 'M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z',
   monitor: 'M3 5h18v11H3zM8 20h8M12 16v4',
+  cards: 'M4 5h16v6H4zM4 14h16v5H4z',
+  rows: 'M4 6h16M4 10h16M4 14h16M4 18h16',
 };
 
 export function Icon({ name, className = 'h-4 w-4' }: { name: keyof typeof PATHS | string; className?: string }) {

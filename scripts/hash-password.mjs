@@ -21,8 +21,8 @@ function readHidden(prompt) {
   });
 }
 
-// Only a minimum length is enforced, no character-class rules. The sign-in form locks a client
-// out after 5 failures and the whole form after 50 per 15 minutes, which limits online guessing.
+// Only a minimum length is enforced, no character-class rules. The sign-in form blocks a client
+// after 5 failures per 15 minutes, or after 1 while there are many failures overall.
 const MIN = 8;
 const RECOMMENDED = 12;
 const password = await readHidden(`Administrator password (at least ${MIN} characters): `);

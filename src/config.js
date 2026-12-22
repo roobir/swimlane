@@ -41,6 +41,9 @@ export function loadConfig(overrides = {}) {
     adminUsername: env.ADMIN_USERNAME || 'admin',
     adminPasswordHash: env.ADMIN_PASSWORD_HASH ?? '',
     devLogin: bool(env.DEV_LOGIN, false),
+    // Reverse proxies in front of the server: which X-Forwarded-For entry is the real client.
+    trustProxyHops: Number(env.TRUST_PROXY_HOPS || 1),
+    maxTokenDays: Number(env.MAX_TOKEN_DAYS || 365),
     redactEmails: bool(env.REDACT_EMAILS, true),
     redactDomains: list(env.REDACT_DOMAINS),
     wipLimits: parseWipLimits(env.WIP_LIMITS ?? 'exploring=6,building=6,testing=4'),

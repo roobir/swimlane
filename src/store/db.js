@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
   sync_paused  INTEGER NOT NULL DEFAULT 0,
   session_epoch INTEGER NOT NULL DEFAULT 0,  -- bumped on sign-out: ends every session of that person
   theme        TEXT NOT NULL DEFAULT 'system' CHECK (theme IN ('system','light','dark')),
+  density      TEXT NOT NULL DEFAULT 'standard' CHECK (density IN ('standard','compact')),  -- card style
   created_at   TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS cards (
@@ -62,10 +63,14 @@ export function openDb(dataDir) {
   // remains in the database file's free pages.
   db.exec('PRAGMA secure_delete = ON;');
   db.exec(SCHEMA);
-  // Databases created before session_epoch existed (0.1.0 development builds).
+  // Columns added after the first 0.1.0 development builds.
   const userColumns = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
   if (!userColumns.includes('session_epoch')) db.exec('ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0');
   if (!userColumns.includes('theme')) db.exec("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'system'");
+  if (!userColumns.includes('density')) db.exec("ALTER TABLE users ADD COLUMN density TEXT NOT NULL DEFAULT 'standard'");
+  // 0.1.0 kept blocker notes and outcomes after a card left Blocked or Done; remove those left over.
+  db.exec("UPDATE cards SET blocker_note = NULL WHERE stage <> 'blocked' AND blocker_note IS NOT NULL");
+  db.exec("UPDATE cards SET outcome = NULL WHERE stage <> 'done' AND outcome IS NOT NULL");
   return db;
 }
 
