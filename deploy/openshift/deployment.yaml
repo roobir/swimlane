@@ -23,7 +23,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: server
-          image: ghcr.io/roobir/swimlane:0.1.0          # or your registry's mirror of it
+          image: ghcr.io/roobir/swimlane:0.2.0          # or your registry's mirror of it
           ports: [{containerPort: 8080, name: http}]
           securityContext:
             allowPrivilegeEscalation: false

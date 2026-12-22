@@ -6,7 +6,6 @@ import { EventEmitter } from 'node:events';
 import { createCardService } from './domain/cards.js';
 import { createRedactor } from './domain/redact.js';
 import { openDb } from './store/db.js';
-import { sweepExpired } from './store/cards-read.js';
 import { sessionEpoch } from './store/users.js';
 import { createAdminRoutes } from './http/auth-admin.js';
 import { createApiRoutes } from './http/api-routes.js';
@@ -20,7 +19,7 @@ import { HttpError, isSameOrigin, sendJson } from './http/util.js';
 import { accessLog } from './log.js';
 import { createMcpHandler } from './mcp/endpoint.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 const compile = ([method, pattern, handler, opts = {}]) => ({
   method, handler, opts,
@@ -34,7 +33,8 @@ export function createApp(config, log) {
   const redact = createRedactor({ emails: config.redactEmails, domains: config.redactDomains });
   const cards = createCardService({ db, redact, events, ttlHours: config.ambientTtlHours });
   const signer = createSigner(config);
-  const sse = createSse({ events, cards });
+  const isLive = (session) => session.exp > Date.now() && sessionEpoch(db, session.uid) === session.ep;
+  const sse = createSse({ events, cards, isLive });
   const oidc = createOidcClient(config);
   const serveStatic = createStatic(config.webDir);
   const mcp = createMcpHandler({ db, cards, config, log, version: VERSION });
@@ -57,7 +57,8 @@ export function createApp(config, log) {
   ].map(compile);
 
   async function handle(req, res) {
-    const url = new URL(req.url, 'http://local');
+    const url = URL.parse(req.url, 'http://local');
+    if (!url) throw new HttpError(400, 'Invalid URL');
     if (url.pathname === '/mcp') return mcp(req, res);
     const route = routes.find((r) => r.method === req.method && r.re.test(url.pathname));
     if (!route) {
@@ -65,11 +66,11 @@ export function createApp(config, log) {
       if ((req.method === 'GET' || req.method === 'HEAD') && !reserved) return serveStatic(req, res, url.pathname);
       throw new HttpError(reserved ? 404 : 405, 'Not found');
     }
-    const ctx = { query: url.searchParams, params: url.pathname.match(route.re).groups ?? {}, userId: null };
+    const ctx = { query: url.searchParams, params: url.pathname.match(route.re).groups ?? {}, userId: null, session: null };
     if (route.opts.session) {
       const session = signer.sessionFrom(req);
-      if (!session?.uid || sessionEpoch(db, session.uid) !== session.ep) throw new HttpError(401, 'Not signed in');
-      ctx.userId = session.uid;
+      if (!session?.uid || !isLive(session)) throw new HttpError(401, 'Not signed in');
+      Object.assign(ctx, { userId: session.uid, session });
     }
     if (route.opts.write && !isSameOrigin(req, config.publicUrl)) throw new HttpError(403, 'Cross-site request refused');
     await route.handler(req, res, ctx);
@@ -91,7 +92,7 @@ export function createApp(config, log) {
   let sweeper = null;
   const sweep = () => {
     try {
-      const removed = sweepExpired(db, config.ambientTtlHours);
+      const removed = cards.sweep();
       if (removed) log.info('expired ambient cards deleted', { count: removed });
     } catch (e) {
       log.error('expiry sweep failed', { error: e.message });

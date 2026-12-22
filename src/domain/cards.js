@@ -36,11 +36,25 @@ export function createCardService({ db, redact, events, ttlHours }) {
     return row ? publicCard(row, viewerId, ttlHours) : null;
   };
   const changed = (id) => events.emit('change', { type: 'upsert', id });
+  const removed = (ids) => ids.forEach((id) => events.emit('change', { type: 'delete', id }));
+
+  // Deletes expired ambient cards and tells open boards. Runs on a timer and before every
+  // change, so a card that has expired can never be revived.
+  const sweep = () => {
+    const ids = sweepExpired(db, ttlHours);
+    removed(ids);
+    return ids.length;
+  };
+  const neighbour = (id) => {
+    if (id !== undefined && id !== null && typeof id !== 'string') throw new f.ValidationError('before_id and after_id must be card ids');
+    return id;
+  };
 
   return {
     board: (viewerId) => listBoard(db, viewerId, ttlHours),
     myActive: (userId) => listMyActive(db, userId, ttlHours),
     view,
+    sweep,
 
     createTeam(userId, input) {
       const { values, fired } = build({ stage: 'backlog', ...input }, { requireTitle: true });
@@ -51,24 +65,28 @@ export function createCardService({ db, redact, events, ttlHours }) {
 
     edit(userId, id, input) {
       const { values, fired } = build(input);
+      sweep();
       if (!updateCard(db, userId, id, values)) throw notFound();
       changed(id);
       return { card: view(id, userId), redacted: fired };
     },
 
     move(userId, id, { stage, before_id: beforeId, after_id: afterId }) {
-      if (!moveCard(db, userId, id, f.stage(stage), beforeId, afterId)) throw notFound();
+      sweep();
+      if (!moveCard(db, userId, id, f.stage(stage), neighbour(beforeId), neighbour(afterId))) throw notFound();
       changed(id);
       return { card: view(id, userId) };
     },
 
     pin(userId, id, pinned) {
+      sweep();
       if (!setPinned(db, userId, id, Boolean(pinned))) throw notFound();
       changed(id);
       return { card: view(id, userId) };
     },
 
     promote(userId, id) {
+      sweep();
       if (!promote(db, userId, id)) throw notFound();
       changed(id);
       return { card: view(id, userId) };
@@ -76,7 +94,7 @@ export function createCardService({ db, redact, events, ttlHours }) {
 
     remove(userId, id) {
       if (!deleteCard(db, userId, id)) throw notFound();
-      events.emit('change', { type: 'delete', id });
+      removed([id]);
     },
 
     // MCP: idempotent upsert keyed on (user, workstream_key). Paused users get a no-op.
@@ -89,8 +107,8 @@ export function createCardService({ db, redact, events, ttlHours }) {
         blocker_note: input.stage === 'blocked' ? input.blocker ?? '' : null,
         timebox_date: input.timebox_date, expected_output: input.expected_output,
       }, { allowedStages: f.AMBIENT_STAGES, requireTitle: true });
+      sweep();
       const result = transaction(db, () => {
-        sweepExpired(db, ttlHours); // an expired card is gone for good, never revived
         const existing = findByKey(db, userId, key);
         if (existing) {
           updateCard(db, userId, existing.id, values);
@@ -106,11 +124,12 @@ export function createCardService({ db, redact, events, ttlHours }) {
     closeFocus(userId, { workstream_key: rawKey, outcome, discard }) {
       if (getUser(db, userId)?.sync_paused) return { action: 'paused' };
       const key = f.workstreamKey(redact, rawKey);
+      sweep();
       const existing = findByKey(db, userId, key);
       if (!existing) return { action: 'not-found' };
       if (discard) {
         deleteCard(db, userId, existing.id);
-        events.emit('change', { type: 'delete', id: existing.id });
+        removed([existing.id]);
         return { action: 'deleted' };
       }
       const { values, fired } = build({ stage: 'done', outcome: outcome ?? '', blocker_note: null });

@@ -21,15 +21,17 @@ The full schema is in [`src/store/db.js`]; the privacy modal is generated from
 
 Per card: title (≤ 80), summary (≤ 200), stage, optional blocker note / timebox / expected
 output / outcome, pinned flag, rank, last-changed time, created time, owner, origin
-(team or ambient), and — for ambient cards — your workstream key (shown only to you).
-Per person: display name, an opaque identity-provider subject, the pause switch, a colour theme, and hashes
+(team or ambient), and — for ambient cards — your workstream key (shown only to you). A
+blocker note is removed when the card leaves Blocked, an outcome when it leaves Done.
+Per person: display name (from the identity provider), an opaque identity-provider subject, the
+pause switch, a colour theme, a card style, and hashes
 of your tokens with label and expiry.
 
 ## Protections
 
 1. **Redaction before storage** on every write path (web, REST, MCP): code blocks and inline
    code, private keys, Bearer/Basic credentials, JWTs, known token formats, `password=`-style
-   assignments, URLs with credentials, IPv4/IPv6 addresses, long random strings, email
+   assignments, URLs with credentials, IPv4/IPv6 addresses, IBANs, payment card numbers, long random strings, email
    addresses (default on) and optional internal domains [`src/domain/redact.js`].
 2. **Your lane only.** MCP tokens resolve to exactly one person; tools have no user or
    assignee parameter, and every SQL write is scoped `WHERE owner_id = ?`

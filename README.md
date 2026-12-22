@@ -13,7 +13,8 @@ read the source to check.
 ## Why it is safe to use
 
 - **Intent only.** Titles ≤ 80 and summaries ≤ 200 characters. Server-side redaction removes
-  code, keys, tokens, passwords, IP and email addresses before anything is saved.
+  code, keys, tokens, passwords, IBANs, card numbers, IP and email addresses before anything
+  is saved.
 - **No surveillance data exists.** There are no tables for prompts, history, activity times
   or token use. The "How this protects your privacy" modal is generated from the schema, and a
   test fails if they ever differ.
@@ -46,6 +47,10 @@ PowerShell, VS Code or a per-project `.mcp.json` and copy one block.
 
 ![Dark mode](docs/media/dark-mode.gif)
 
+**Compact cards**, per person — one line per card, so more of the board fits on a screen.
+
+![Compact cards](docs/media/compact-cards.gif)
+
 More — pausing sync, sign-in, what every badge means — in the [user guide](docs/USAGE.md).
 
 ## Get started
@@ -55,7 +60,7 @@ Try it in one command (development login, data in a Docker volume):
 ```bash
 docker run --rm -p 8080:8080 -v swimlane-data:/data \
   -e PUBLIC_URL=http://localhost:8080 -e DEV_LOGIN=true -e SECURE_COOKIES=false \
-  ghcr.io/roobir/swimlane:0.1.0
+  ghcr.io/roobir/swimlane:0.2.0
 # open http://localhost:8080 and sign in with any name
 ```
 
@@ -102,4 +107,4 @@ and SSE, `mcp/` endpoint and tools) · `web/` UI · `test/` · `deploy/` · `doc
 ## Licence
 
 MIT — see [LICENSE](LICENSE). Security reports: [SECURITY.md](SECURITY.md). Release notes:
-[0.1.0](docs/release-0.1.0.md).
+[0.2.0](docs/release-0.2.0.md) · [0.1.0](docs/release-0.1.0.md).

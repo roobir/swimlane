@@ -23,7 +23,7 @@ export function privacyStatement({ ttlHours, redactEmails, redactDomains }) {
       { field: 'updated_at', note: 'last change only (overwritten, never a history) — drives the 3-day staleness dot and expiry' },
       { field: 'created_at', note: 'when the card was made' },
     ],
-    stored_per_person: ['display name', 'identity-provider subject (an opaque id)', 'MCP sync paused yes/no', 'colour theme (system, light or dark)', 'hashes of your access tokens with label and expiry'],
+    stored_per_person: ['display name (from the identity provider)', 'identity-provider subject (an opaque id)', 'MCP sync paused yes/no', 'colour theme (system, light or dark)', 'card style (standard or compact)', 'hashes of your access tokens with label and expiry'],
     never_collected: [
       'prompts, chat transcripts or Claude responses',
       'code, diffs, file paths or terminal output',
@@ -35,7 +35,7 @@ export function privacyStatement({ ttlHours, redactEmails, redactDomains }) {
     ],
     redaction: [
       'code blocks and inline code', 'private keys and certificates', 'passwords, tokens, API keys and Bearer/Basic credentials',
-      'URLs with embedded credentials', 'IPv4 and IPv6 addresses', 'long random-looking strings',
+      'URLs with embedded credentials', 'IPv4 and IPv6 addresses', 'IBANs and payment card numbers', 'long random-looking strings',
       ...(redactEmails ? ['email addresses'] : []),
       ...(redactDomains.length ? [`host names under: ${redactDomains.join(', ')}`] : []),
     ],

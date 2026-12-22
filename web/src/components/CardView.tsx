@@ -1,17 +1,20 @@
 // One card on the board. Own cards are draggable (in stage view) and open the editor on
 // click; other people's cards are read-only. Badges: ambient + time left, pinned, a muted
-// amber staleness dot, exploring timebox/output, and the blocker note.
+// amber staleness dot, exploring timebox/output, and the blocker note. People who chose the
+// compact card style get CompactCard instead.
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { OUTPUT_LABEL, STAGE_META, type Card } from '../types';
+import { OUTPUT_LABEL, STAGE_META, type Card, type Density } from '../types';
+import { CompactCard } from './CompactCard';
 import { Icon, initials } from './ui';
 
 const hoursLeft = (iso: string) => Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 3600000));
 
-export function CardBody({ card, mine, staleDays, showStage = false }: { card: Card; mine: boolean; staleDays: number; showStage?: boolean }) {
+export function CardBody({ card, mine, staleDays, density, showStage = false }: { card: Card; mine: boolean; staleDays: number; density: Density; showStage?: boolean }) {
   const meta = STAGE_META[card.stage];
   const stale = card.stage !== 'done' && Date.now() - Date.parse(card.updated_at) > staleDays * 86400000;
-  const overdue = card.stage === 'exploring' && card.timebox_date && Date.parse(`${card.timebox_date}T23:59:59`) < Date.now();
+  const overdue = card.stage === 'exploring' && !!card.timebox_date && Date.parse(`${card.timebox_date}T23:59:59`) < Date.now();
+  if (density === 'compact') return <CompactCard {...{ card, mine, stale, staleDays, overdue, showStage }} />;
   return (
     <div className={`rounded-lg border border-l-4 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 shadow-sm ${meta.ring} ${mine ? 'cursor-pointer hover:shadow' : ''}`}>
       <div className="flex items-start justify-between gap-2">
@@ -43,13 +46,13 @@ export function CardBody({ card, mine, staleDays, showStage = false }: { card: C
   );
 }
 
-export function SortableCard({ card, mine, staleDays, onOpen }: { card: Card; mine: boolean; staleDays: number; onOpen: (c: Card) => void }) {
+export function SortableCard({ card, mine, staleDays, density, onOpen }: { card: Card; mine: boolean; staleDays: number; density: Density; onOpen: (c: Card) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: card.id, disabled: !mine, data: { stage: card.stage } });
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.4 : 1 }}
       {...attributes} {...listeners} onClick={() => mine && onOpen(card)}
       aria-label={`${card.title}${mine ? ' (yours, drag to move, press to edit)' : ` by ${card.owner_name}`}`}>
-      <CardBody card={card} mine={mine} staleDays={staleDays} />
+      <CardBody card={card} mine={mine} staleDays={staleDays} density={density} />
     </div>
   );
 }

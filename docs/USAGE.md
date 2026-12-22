@@ -51,6 +51,7 @@ card for good; there is no copy and no undo.
 ## Letting Claude keep your card current
 
 1. **Tokens** → give it a label (e.g. `laptop`) → **Create token**.
+   Every token expires, after a year at most.
 2. Pick where you use Claude Code — **macOS / Linux**, **Windows · Git Bash**,
    **Windows · PowerShell**, **VS Code**, or **Per project (.mcp.json)** — and press **Copy**.
 3. Paste it into that terminal. It connects Claude Code, adds a short note to your
@@ -76,6 +77,14 @@ System follows your computer's setting. The choice is saved with your account, s
 you to other devices.
 
 ![Dark mode](media/dark-mode.gif)
+
+## Card style
+
+The button next to the theme switches between **standard** cards and **compact** ones: one line
+per card, so more of the board fits on a screen. Hover a compact card for its summary; blockers
+stay visible. The choice is saved with your account and changes only what you see.
+
+![Compact cards](media/compact-cards.gif)
 
 ## Pausing
 

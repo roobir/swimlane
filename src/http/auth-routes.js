@@ -6,6 +6,12 @@ import { endSessions, sessionEpoch, upsertUser } from '../store/users.js';
 import { LOGIN_COOKIE, SESSION_COOKIE } from './session.js';
 import { HttpError, readJson, redirect, sendJson } from './util.js';
 
+// Failures return to the sign-in screen with a code, never with text: the screen shows its own
+// message for each code (web/src/components/SignIn.tsx), so a crafted link cannot put words
+// on it. Details for the operator go to the log.
+const signinErrorUrl = (code) => `/?signin_error=${code}`;
+const forLog = (value) => String(value ?? '').slice(0, 300);
+
 export function createAuthRoutes({ db, oidc, signer, config, log }) {
   return [
     ['GET', '/auth/login', async (req, res) => {
@@ -17,17 +23,17 @@ export function createAuthRoutes({ db, oidc, signer, config, log }) {
         redirect(res, url, { 'Set-Cookie': signer.loginCookie(state) });
       } catch (e) {
         log.warn('identity provider unreachable', { error: e.message });
-        const hint = config.adminPasswordHash ? ' Use administrator sign-in below if this persists.' : '';
-        redirect(res, `/?signin_error=${encodeURIComponent(`Single sign-on is unavailable right now.${hint}`)}`);
+        redirect(res, signinErrorUrl('unavailable'));
       }
     }],
 
-    // Failures go back to the sign-in screen with a readable message instead of raw JSON.
     ['GET', '/auth/callback', async (req, res, { query }) => {
-      const back = (message) => redirect(res, `/?signin_error=${encodeURIComponent(message)}`, { 'Set-Cookie': signer.clear(LOGIN_COOKIE) });
+      const back = (code) => redirect(res, signinErrorUrl(code), { 'Set-Cookie': signer.clear(LOGIN_COOKIE) });
       if (query.get('error')) {
-        log.warn('sign-in refused by the identity provider', { error: query.get('error') });
-        return back(`The identity provider refused the sign-in (${query.get('error')}${query.get('error_description') ? `: ${query.get('error_description')}` : ''}).`);
+        log.warn('sign-in refused by the identity provider', {
+          error: forLog(query.get('error')), description: forLog(query.get('error_description')),
+        });
+        return back('refused');
       }
       try {
         const who = await oidc.finish({ code: query.get('code'), returnedState: query.get('state') }, signer.loginStateFrom(req));
@@ -35,7 +41,7 @@ export function createAuthRoutes({ db, oidc, signer, config, log }) {
         redirect(res, '/', { 'Set-Cookie': [signer.sessionCookie(user.id, sessionEpoch(db, user.id)), signer.clear(LOGIN_COOKIE)] });
       } catch (e) {
         log.warn('sign-in failed', { error: e.message });
-        back(`Sign-in failed: ${e.message}`);
+        back(e.signinError ?? 'failed');
       }
     }],
 

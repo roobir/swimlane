@@ -1,8 +1,8 @@
 // Board state: loads /api/board, then applies live changes from the SSE stream
 // (/api/events). Local optimistic updates go through setCards and are corrected by the
-// server's event a moment later. When the server restarts, the stream ends with "bye";
-// the hook then reloads the board and reconnects.
-import { useCallback, useEffect, useState } from 'react';
+// server's event a moment later. The board is loaded again whenever the stream (re)connects:
+// events are not replayed, so changes made while the network was away would be missed.
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
 import type { BoardData, Card } from './types';
 
@@ -10,12 +10,15 @@ export function useBoard() {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [error, setError] = useState('');
 
+  const loadError = useRef(''); // cleared by the next good load; other errors stay until dismissed
+
   const load = useCallback(async () => {
     try {
       setBoard(await api<BoardData>('/api/board'));
-      setError('');
+      setError((shown) => (shown === loadError.current ? '' : shown));
     } catch (e) {
-      setError((e as Error).message);
+      loadError.current = (e as Error).message;
+      setError(loadError.current);
     }
   }, []);
 
@@ -44,6 +47,7 @@ export function useBoard() {
 
     const connect = () => {
       source = new EventSource('/api/events');
+      source.onopen = () => { load(); };
       source.onmessage = apply;
       source.addEventListener('bye', () => reconnect(3000));
       source.onerror = () => { if (source?.readyState === EventSource.CLOSED) reconnect(5000); };

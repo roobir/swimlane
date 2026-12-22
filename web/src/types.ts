@@ -32,7 +32,9 @@ export interface BoardData {
   cards: Card[];
 }
 
-export interface Me { id: string; display_name: string; sync_paused: boolean; theme: 'system' | 'light' | 'dark' }
+export type Density = 'standard' | 'compact';
+
+export interface Me { id: string; display_name: string; sync_paused: boolean; theme: 'system' | 'light' | 'dark'; density: Density }
 
 export const STAGE_META: Record<Stage, { label: string; dot: string; chip: string; ring: string }> = {
   backlog: { label: 'Backlog', dot: 'bg-slate-400', chip: 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300', ring: 'border-l-slate-300 dark:border-l-slate-600' },

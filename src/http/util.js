@@ -23,25 +23,37 @@ export function redirect(res, location, headers = {}) {
   res.end();
 }
 
-export function readJson(req, limit = 32 * 1024) {
+// Reads and parses a JSON body; undefined when there is none. An oversized body is discarded
+// while it arrives so the client can still read the 413; past HARD_LIMIT the socket is cut.
+const HARD_LIMIT = 1024 * 1024;
+export function readBody(req, limit) {
   return new Promise((resolve, reject) => {
-    const type = String(req.headers['content-type'] ?? '');
-    if (!type.startsWith('application/json')) {
-      reject(new HttpError(415, 'Send the body as application/json'));
-      req.resume();
-      return;
-    }
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > limit) { reject(new HttpError(413, 'Request body too large')); req.destroy(); } else chunks.push(c);
+      if (size <= limit) { chunks.push(c); return; }
+      chunks.length = 0;
+      reject(new HttpError(413, 'Request body too large'));
+      if (size > HARD_LIMIT) req.destroy();
     });
     req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(new HttpError(400, 'Invalid JSON body')); }
+      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined); } catch { reject(new HttpError(400, 'Invalid JSON body')); }
     });
     req.on('error', reject);
   });
+}
+
+// REST bodies are always JSON objects (an empty body counts as {}).
+export async function readJson(req, limit = 32 * 1024) {
+  if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) {
+    req.resume();
+    throw new HttpError(415, 'Send the body as application/json');
+  }
+  const parsed = await readBody(req, limit);
+  const body = parsed === undefined ? {} : parsed;
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Send a JSON object');
+  return body;
 }
 
 export function readCookie(req, name) {

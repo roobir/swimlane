@@ -3,7 +3,7 @@
 // never cached and is returned for any other GET path so client-side routes work.
 import fs from 'node:fs';
 import path from 'node:path';
-import { SECURITY_HEADERS } from './util.js';
+import { HttpError, SECURITY_HEADERS } from './util.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -17,6 +17,7 @@ export function createStatic(webDir) {
   return function serveStatic(req, res, pathname) {
     let decoded;
     try { decoded = decodeURIComponent(pathname); } catch { decoded = '/'; }
+    if (decoded.includes('\0')) throw new HttpError(400, 'Invalid path');
     let file = path.resolve(root, '.' + decoded);
     if (!file.startsWith(root + path.sep) && file !== root) file = index;
     let stat = fs.statSync(file, { throwIfNoEntry: false });

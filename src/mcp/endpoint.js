@@ -3,6 +3,7 @@
 // transport spec; Claude Code and other CLI clients send none), then the Bearer token →
 // user id, then the request itself. Tool arguments are never logged.
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { readBody } from '../http/util.js';
 import { verifyToken } from '../store/tokens.js';
 import { getUser } from '../store/users.js';
 import { buildMcpServer } from './tools.js';
@@ -14,21 +15,6 @@ const rpcError = (res, status, message, headers = {}) => {
   res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message }, id: null }));
 };
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks = [];
-    req.on('data', (c) => {
-      size += c.length;
-      if (size > MAX_BODY) { reject(Object.assign(new Error('Request body too large'), { status: 413 })); req.destroy(); } else chunks.push(c);
-    });
-    req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined); } catch { reject(Object.assign(new Error('Invalid JSON body'), { status: 400 })); }
-    });
-    req.on('error', reject);
-  });
-}
-
 export function createMcpHandler({ db, cards, config, log, version }) {
   const ownOrigin = new URL(config.publicUrl).origin;
 
@@ -36,13 +22,13 @@ export function createMcpHandler({ db, cards, config, log, version }) {
     const origin = req.headers.origin;
     if (origin && origin !== ownOrigin) return rpcError(res, 403, 'Origin not allowed');
     const header = String(req.headers.authorization ?? '');
-    const userId = verifyToken(db, header.startsWith('Bearer ') ? header.slice(7).trim() : '');
+    const userId = verifyToken(db, header.startsWith('Bearer ') ? header.slice(7).trim() : '', config.maxTokenDays);
     if (!userId) return rpcError(res, 401, 'Missing, invalid or expired access token', { 'WWW-Authenticate': 'Bearer realm="swimlane"' });
     if (req.method !== 'POST') return rpcError(res, 405, 'This MCP endpoint is stateless: use POST', { Allow: 'POST' });
 
     let body;
     try {
-      body = await readBody(req);
+      body = await readBody(req, MAX_BODY);
     } catch (e) {
       return rpcError(res, e.status ?? 400, e.message);
     }

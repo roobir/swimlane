@@ -1,19 +1,24 @@
 // Engineers, created on first sign-in from the identity provider's subject (OIDC `sub`).
-// Only a display name, the "pause MCP sync" switch and a colour theme are kept — no email, no groups,
-// no last-seen time.
+// The display name follows the identity provider and cannot be edited here, so nobody can take
+// a colleague's name. Besides it only the "pause MCP sync" switch, a colour theme and a card
+// style are kept — no email, no groups, no last-seen time.
 import { randomUUID } from 'node:crypto';
+import { displayName as cleanName } from '../domain/fields.js';
 import { now } from './db.js';
 
 const publicUser = (row) => row && ({
-  id: row.id, display_name: row.display_name, sync_paused: Boolean(row.sync_paused), theme: row.theme ?? 'system',
+  id: row.id, display_name: row.display_name, sync_paused: Boolean(row.sync_paused), theme: row.theme, density: row.density,
 });
 
 export function upsertUser(db, subject, displayName) {
   const sub = String(subject ?? '').trim();
   if (!sub) throw new Error('Cannot sign in: the identity provider returned no subject');
-  const name = String(displayName ?? '').trim().slice(0, 60) || 'engineer';
+  const name = cleanName(displayName);
   const existing = db.prepare('SELECT * FROM users WHERE subject = ?').get(sub);
-  if (existing) return publicUser(existing);
+  if (existing) {
+    if (existing.display_name !== name) db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(name, existing.id);
+    return publicUser({ ...existing, display_name: name });
+  }
   const id = randomUUID();
   db.prepare('INSERT INTO users (id, subject, display_name, created_at) VALUES (?, ?, ?, ?)').run(id, sub, name, now());
   return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id));
@@ -28,18 +33,15 @@ export const endSessions = (db, id) => db.prepare('UPDATE users SET session_epoc
 
 export const listUsers = (db) => db.prepare('SELECT * FROM users ORDER BY display_name COLLATE NOCASE').all().map(publicUser);
 
-export const THEMES = ['system', 'light', 'dark'];
+// Appearance settings and their allowed values; the first is the default.
+export const APPEARANCE = { theme: ['system', 'light', 'dark'], density: ['standard', 'compact'] };
 
-export function updateUser(db, id, { display_name, sync_paused, theme }) {
-  if (display_name !== undefined) {
-    const name = String(display_name).trim().slice(0, 60);
-    if (!name) throw Object.assign(new Error('display_name cannot be empty'), { status: 400 });
-    db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(name, id);
+export function updateUser(db, id, { sync_paused, ...appearance }) {
+  const chosen = Object.entries(APPEARANCE).filter(([setting]) => appearance[setting] !== undefined);
+  for (const [setting, allowed] of chosen) {
+    if (!allowed.includes(appearance[setting])) throw Object.assign(new Error(`${setting} must be one of: ${allowed.join(', ')}`), { status: 400 });
   }
-  if (theme !== undefined) {
-    if (!THEMES.includes(theme)) throw Object.assign(new Error(`theme must be one of: ${THEMES.join(', ')}`), { status: 400 });
-    db.prepare('UPDATE users SET theme = ? WHERE id = ?').run(theme, id);
-  }
+  for (const [setting] of chosen) db.prepare(`UPDATE users SET ${setting} = ? WHERE id = ?`).run(appearance[setting], id);
   if (sync_paused !== undefined) {
     db.prepare('UPDATE users SET sync_paused = ? WHERE id = ?').run(sync_paused ? 1 : 0, id);
   }

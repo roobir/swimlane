@@ -9,6 +9,11 @@ export const OUTPUTS = ['poc', 'adr', 'spike', 'feasibility'];
 export const AMBIENT_STAGES = ['exploring', 'building', 'testing', 'blocked'];
 export { STAGES };
 
+// Longest raw text accepted before redaction. The redaction patterns take quadratic time on
+// some inputs, so unbounded text could stall the server; no field keeps more than 200
+// characters anyway. Rejected rather than cut: a cut could split a secret and hide it.
+export const MAX_RAW = 2000;
+
 export class ValidationError extends Error {
   constructor(message) { super(message); this.status = 400; }
 }
@@ -19,9 +24,23 @@ const RANGES = [[0x00, 0x08], [0x0b, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x2
 const hex4 = (n) => n.toString(16).padStart(4, '0');
 const CONTROL = new RegExp(`[${RANGES.map(([a, b]) => `\\u${hex4(a)}-\\u${hex4(b)}`).join('')}]`, 'g');
 
+const stripControl = (s) => s.normalize('NFKC').replace(CONTROL, ' ');
+
+// Display names come from the identity provider. An email address is shortened to its local
+// part, because the board shows no email addresses.
+export function displayName(input) {
+  const name = stripControl(String(input ?? '').slice(0, 200)).replace(/\s+/g, ' ').trim();
+  const [local] = /^[^\s@]+@[^\s@]+$/.test(name) ? name.split('@') : [name];
+  return local.slice(0, LIMITS.display_name).trim() || 'engineer';
+}
+
 // Returns { value, fired } where fired lists the redaction rule types that matched.
 export function clean(redact, field, input, { truncate = true, required = false } = {}) {
-  const raw = String(input ?? '').normalize('NFKC').replace(CONTROL, ' ');
+  if (input !== undefined && input !== null && typeof input !== 'string') throw new ValidationError(`${field} must be text`);
+  const tooLong = () => new ValidationError(`${field} is far too long; keep it to one sentence`);
+  if ((input?.length ?? 0) > MAX_RAW) throw tooLong();
+  const raw = stripControl(input ?? '');
+  if (raw.length > MAX_RAW) throw tooLong(); // NFKC can expand one character into many
   const { text, fired } = redact(raw);
   let value = text.replace(/\s+/g, ' ').trim();
   if (required && !value) throw new ValidationError(`${field} is required`);
@@ -46,7 +65,9 @@ export function expectedOutput(value) {
 
 export function timeboxDate(value) {
   if (value === undefined || value === null || value === '') return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) {
+  // Date.parse accepts 31 February as 3 March, so the date must also survive a round trip.
+  const at = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(`${value}T00:00:00Z`) : NaN;
+  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== value) {
     throw new ValidationError('timebox_date must be a date like 2027-01-31');
   }
   return value;

@@ -31,13 +31,13 @@ Open http://localhost:8080 and sign in with any name (the development login is o
 
 ## B. Container (Docker/Podman)
 
-Use the published multi-arch image (amd64 and arm64) — `ghcr.io/roobir/swimlane:0.1.0` — or
+Use the published multi-arch image (amd64 and arm64) — `ghcr.io/roobir/swimlane:0.2.0` — or
 build your own (the image runs the test suite while building):
 
 ```bash
-docker buildx build --target app -t swimlane:0.1.0 -f Containerfile .
+docker buildx build --target app -t swimlane:0.2.0 -f Containerfile .
 # multi-arch for a registry:
-docker buildx build --platform linux/amd64,linux/arm64 --target app -t registry.example.com/swimlane:0.1.0 --push -f Containerfile .
+docker buildx build --platform linux/amd64,linux/arm64 --target app -t registry.example.com/swimlane:0.2.0 --push -f Containerfile .
 ```
 
 Run it behind your TLS reverse proxy:
@@ -50,7 +50,7 @@ docker run -d --name swimlane -p 8080:8080 \
   -e PUBLIC_URL=https://swimlane.example.com \
   -e OIDC_ISSUER=https://sso.example.com -e OIDC_CLIENT_ID=swimlane \
   --env-file swimlane.secrets.env \
-  ghcr.io/roobir/swimlane:0.1.0
+  ghcr.io/roobir/swimlane:0.2.0
 ```
 
 `swimlane.secrets.env` (mode 600, never in git):
@@ -65,9 +65,14 @@ The reverse proxy must pass long-lived responses for `/api/events` (Server-Sent 
 it an idle/read timeout of at least a few minutes and do not buffer that path. nginx:
 
 ```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 location /api/events { proxy_pass http://127.0.0.1:8080; proxy_buffering off; proxy_read_timeout 1h; }
 location /            { proxy_pass http://127.0.0.1:8080; }
 ```
+
+The administrator sign-in limits attempts per client address, which it takes from the last
+`X-Forwarded-For` entry: the one your proxy appends. Behind two proxies that both append, set
+`TRUST_PROXY_HOPS=2`; without a proxy set it to `0`.
 
 ## C. Kubernetes
 
@@ -113,17 +118,19 @@ display name (`name`, else `preferred_username`). It does not read emails, group
 | Redirect URI | `https://<your-swimlane>/auth/callback` (exact) |
 | Client type | public with PKCE (no secret) — or confidential: set `OIDC_CLIENT_SECRET` |
 | Scopes | `openid profile` |
-| Issuer | set `OIDC_ISSUER` to the issuer exactly as in the provider's `.well-known/openid-configuration` (no trailing slash) |
+| Issuer | set `OIDC_ISSUER` to the issuer in the provider's `.well-known/openid-configuration` (with or without its trailing slash) |
 
-**Common sign-in errors** (shown on Swimlane's sign-in page or the provider's page):
+**Common sign-in errors.** Swimlane's sign-in page shows a general message; the details are in
+the server log (`sign-in failed`, `sign-in refused by the identity provider`, `identity provider
+unreachable`):
 
 | Message | Fix |
 |---|---|
 | `unknown or disabled client_id` (at the provider) | the client ID is not exactly `OIDC_CLIENT_ID` (case-sensitive), or the application is disabled |
 | `invalid_client client authentication failed` | the provider expects a client secret: make the application public (PKCE), or set `OIDC_CLIENT_SECRET` and restart |
 | `access_denied` | the provider's policy refused this person (e.g. not in the allowed group) |
-| `Single sign-on is unavailable right now` | Swimlane cannot reach `OIDC_ISSUER` (DNS, egress policy, proxy, TLS trust) |
-| `ID token issuer … is not …` | `OIDC_ISSUER` differs from the issuer in the discovery document (trailing slash, http vs https) |
+| `identity provider unreachable` | Swimlane cannot reach `OIDC_ISSUER` (DNS, egress policy, proxy, TLS trust) |
+| `The discovery document names issuer …` | `OIDC_ISSUER` differs from the provider's issuer (http vs https, wrong path or tenant) |
 
 **Who may sign in** is decided by the identity provider: restrict the application to your
 engineering group there. Everyone who signs in sees the shared board.
@@ -167,7 +174,8 @@ node scripts/hash-password.mjs        # asks for the password without echo, prin
 Put the printed value in the Secret as `ADMIN_PASSWORD_HASH` (and `ADMIN_USERNAME` if not
 `admin`). The sign-in page then shows "Administrator sign-in" under the SSO button. The
 administrator is a separate user with its own lane — it cannot act as anyone else. Five
-failures from one client lock it out for 15 minutes; sign-ins are logged. Store the password
+failures from one client block that client for 15 minutes (one failure when there are many
+attempts overall); other clients can still sign in. Sign-ins are logged. Store the password
 in your vault and rotate it after use.
 
 ## Configuration reference
@@ -178,10 +186,12 @@ in your vault and rotate it after use.
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID` | — | required for single sign-on |
 | `OIDC_CLIENT_SECRET` | — | **secret**; omit for a public PKCE client |
 | `OIDC_SCOPES` | `openid profile` | |
-| `SESSION_SECRET` | random per start | **secret**; set it, or sessions end at every restart |
+| `SESSION_SECRET` | random per start | **secret**, at least 32 characters; set it, or sessions end at every restart |
 | `SESSION_HOURS` | `12` | session length; signing out ends all of a person's sessions |
 | `ADMIN_PASSWORD_HASH` | — | **secret**; enables the break-glass administrator |
 | `ADMIN_USERNAME` | `admin` | |
+| `TRUST_PROXY_HOPS` | `1` | reverse proxies in front that append to `X-Forwarded-For`; `0` when there is none |
+| `MAX_TOKEN_DAYS` | `365` | longest lifetime of an access token, also applied to tokens issued before |
 | `DATA_DIR` | `/data` | SQLite file `workboard.db` |
 | `REDACT_EMAILS` | `true` | remove email addresses from card text |
 | `REDACT_DOMAINS` | — | comma list; host names under these domains are removed |
@@ -189,7 +199,7 @@ in your vault and rotate it after use.
 | `AMBIENT_TTL_HOURS` | `72` | Claude-synced cards are deleted this long after their last change unless pinned |
 | `STALE_DAYS` | `3` | amber dot on cards untouched this long |
 | `SECURE_COOKIES` | `true` for an `https://` `PUBLIC_URL` | `false` only for plain-HTTP local runs |
-| `DEV_LOGIN` | `false` | **development only**: name-only sign-in. Never enable in production |
+| `DEV_LOGIN` | `false` | **development only**: name-only sign-in. The server refuses to start with it unless `PUBLIC_URL` is localhost |
 | `PORT`, `HOST` | `8080`, `0.0.0.0` | |
 
 ## Operations
@@ -201,6 +211,7 @@ in your vault and rotate it after use.
   `sqlite3 /data/workboard.db ".backup /backup/workboard.db"` (from a debug container with
   sqlite3; the app image has no shell).
 - **Upgrade:** replace the image; the schema migrates itself on start. Single replica with
-  `Recreate`, so expect a few seconds of downtime; browsers reconnect automatically.
+  `Recreate`, so expect a few seconds of downtime; browsers reconnect automatically. The server checks its
+  configuration on start and, when a setting is unsafe, logs every problem and exits.
 - **Shutdown:** SIGTERM drains open streams and closes the database within ~15 s.
 - **Restore:** stop the pod, put `workboard.db` back on the volume, start it.

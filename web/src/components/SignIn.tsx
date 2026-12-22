@@ -1,9 +1,23 @@
 // Sign-in screen: single sign-on first (OIDC, e.g. Radish), the break-glass administrator
 // form second (only when the server has ADMIN_PASSWORD_HASH), and the development login
-// only when DEV_LOGIN is on. A failed SSO sign-in comes back with ?signin_error=….
+// only when DEV_LOGIN is on. A failed SSO sign-in comes back with ?signin_error=<code>; only the
+// messages below are ever shown, never text from the address.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Button } from './ui';
+
+const SIGNIN_ERRORS: Record<string, string> = {
+  unavailable: 'Single sign-on is unavailable right now. Try again in a moment.',
+  refused: 'The identity provider refused the sign-in. You may not have access to Swimlane: ask its administrator.',
+  expired: 'The sign-in took too long or was finished in another tab. Please sign in again.',
+  failed: 'Sign-in failed. Try again; if it keeps failing, ask your administrator to check the server log.',
+};
+
+function signinError() {
+  const code = new URLSearchParams(window.location.search).get('signin_error');
+  if (code === null) return '';
+  return Object.hasOwn(SIGNIN_ERRORS, code) ? SIGNIN_ERRORS[code]! : SIGNIN_ERRORS.failed!;
+}
 
 interface Options { sso: boolean; admin: boolean; dev: boolean }
 
@@ -12,7 +26,7 @@ export function SignIn() {
   const [showAdmin, setShowAdmin] = useState(false);
   const [form, setForm] = useState({ username: 'admin', password: '' });
   const [devName, setDevName] = useState('');
-  const [error, setError] = useState(() => (new URLSearchParams(window.location.search).get('signin_error') ?? '').slice(0, 300));
+  const [error, setError] = useState(signinError);
   useEffect(() => { api<Options>('/api/auth-options').then(setOptions).catch(() => setOptions({ sso: false, admin: false, dev: false })); }, []);
 
   const adminSignIn = async (e: React.FormEvent) => {

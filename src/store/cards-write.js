@@ -15,17 +15,22 @@ export function insertCard(db, ownerId, origin, key, values) {
   db.prepare(`INSERT INTO cards (id, owner_id, origin, workstream_key, stage, title, summary, blocker_note,
                                  timebox_date, expected_output, outcome, pinned, rank, updated_at, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`)
-    .run(id, ownerId, origin, key, values.stage, values.title, values.summary ?? '', values.blocker_note ?? null,
-      values.timebox_date ?? null, values.expected_output ?? null, values.outcome ?? null,
+    .run(id, ownerId, origin, key, values.stage, values.title, values.summary ?? '', values.stage === 'blocked' ? values.blocker_note ?? null : null,
+      values.timebox_date ?? null, values.expected_output ?? null, values.stage === 'done' ? values.outcome ?? null : null,
       between(lastRank(db, values.stage), null), at, at);
   return id;
 }
 
+// A blocker note exists only while blocked and an outcome only when done (docs/PRIVACY.md), so
+// both are cleared as soon as a card is in another stage.
+const clearedIn = (stage) => ({ ...(stage !== 'blocked' && { blocker_note: null }), ...(stage !== 'done' && { outcome: null }) });
+
 // Updates the given columns of the owner's card. A stage change moves the card to the
 // bottom of its new column. Returns false when the card is not the owner's (or missing).
-export function updateCard(db, ownerId, id, values) {
+export function updateCard(db, ownerId, id, changes) {
   const current = db.prepare('SELECT stage FROM cards WHERE id = ? AND owner_id = ?').get(id, ownerId);
   if (!current) return false;
+  const values = { ...changes, ...clearedIn(changes.stage ?? current.stage) };
   const sets = [];
   const args = [];
   for (const col of COLUMNS) {
@@ -56,8 +61,10 @@ export function moveCard(db, ownerId, id, stage, beforeId, afterId) {
   const lower = rankOf(beforeId);
   const upper = rankOf(afterId);
   const rank = lower !== null && upper !== null && lower >= upper ? between(lower, null) : between(lower, upper);
-  db.prepare('UPDATE cards SET stage = ?, rank = ?, updated_at = ? WHERE id = ? AND owner_id = ?')
-    .run(stage, rank, now(), id, ownerId);
+  db.prepare(`UPDATE cards SET stage = ?, rank = ?, updated_at = ?,
+                blocker_note = CASE WHEN ? = 'blocked' THEN blocker_note END,
+                outcome = CASE WHEN ? = 'done' THEN outcome END
+              WHERE id = ? AND owner_id = ?`).run(stage, rank, now(), stage, stage, id, ownerId);
   return true;
 }
 

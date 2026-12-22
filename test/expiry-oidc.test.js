@@ -19,7 +19,7 @@ test('expired ambient cards are deleted; pinned and team cards stay', () => {
   const longAgo = new Date(Date.now() - 73 * 3600 * 1000).toISOString();
   db.prepare('UPDATE cards SET updated_at = ?').run(longAgo);
   assert.deepEqual(listBoard(db, user.id, 72).map((c) => c.title).sort(), ['pinned', 'team']);
-  assert.equal(sweepExpired(db, 72), 1);
+  assert.deepEqual(sweepExpired(db, 72), [old]);
   const left = db.prepare('SELECT id FROM cards').all().map((r) => r.id).sort();
   assert.deepEqual(left, [pinned, team].sort());
   assert.ok(!left.includes(old));
